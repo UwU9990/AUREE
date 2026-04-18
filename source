@@ -1,0 +1,133 @@
+-- Configuration
+local BTN_COLOR = Color3.fromRGB(54, 54, 0) 
+local TEXT_COLOR = Color3.fromRGB(255, 255, 0)
+local BG_COLOR = Color3.fromRGB(25, 25, 25)
+
+local lp = game:GetService("Players").LocalPlayer
+local parentUI = lp:WaitForChild("PlayerGui")
+if parentUI:FindFirstChild("RemoteScanner") then parentUI.RemoteScanner:Destroy() end
+
+local sg = Instance.new("ScreenGui", parentUI)
+sg.Name = "RemoteScanner"
+sg.ResetOnSpawn = false
+
+local eventLogs = {}
+local autoScroll = true
+local logScrollFrame = nil
+
+-- [[ UI HELPERS ]] --
+local function createFrame(size, pos, titleText)
+    local f = Instance.new("Frame", sg)
+    f.Size = size; f.Position = pos; f.BackgroundColor3 = BG_COLOR
+    f.BorderSizePixel = 2; f.BorderColor3 = Color3.new(1,1,1); f.Active = true; f.Draggable = true
+
+    local t = Instance.new("TextLabel", f)
+    t.Size = UDim2.new(1, 0, 0, 30); t.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    t.Text = "  " .. titleText; t.TextColor3 = Color3.new(1,1,1)
+    t.TextXAlignment = Enum.TextXAlignment.Left; t.Font = Enum.Font.SourceSansBold
+
+    local close = Instance.new("TextButton", f)
+    close.Size = UDim2.new(0, 30, 0, 30); close.Position = UDim2.new(1, -30, 0, 0)
+    close.Text = "X"; close.BackgroundColor3 = Color3.fromRGB(150, 0, 0); close.TextColor3 = Color3.new(1,1,1); close.ZIndex = 5
+    close.MouseButton1Click:Connect(function() f:Destroy() end)
+    return f
+end
+
+-- [[ INTERACT WINDOW ]] --
+local function openUsage(remote, prefillArgs)
+    local f = createFrame(UDim2.new(0, 350, 0, 220), UDim2.new(0.5, -520, 0.5, -110), "EXECUTE: " .. remote.Name)
+    local input = Instance.new("TextBox", f)
+    input.Size = UDim2.new(1, -20, 0, 80); input.Position = UDim2.new(0, 10, 0, 40)
+    input.BackgroundColor3 = Color3.fromRGB(15,15,15); input.TextColor3 = TEXT_COLOR; input.TextWrapped = true
+    input.PlaceholderText = "Args: 'Equip', 'Taser'"; input.Text = prefillArgs or ""; input.ClearTextOnFocus = false
+
+    local fire = Instance.new("TextButton", f)
+    fire.Size = UDim2.new(1, -20, 0, 40); fire.Position = UDim2.new(0, 10, 1, -50)
+    fire.BackgroundColor3 = Color3.fromRGB(0, 100, 0); fire.Text = "FIRE SERVER"; fire.TextColor3 = Color3.new(1,1,1)
+    fire.MouseButton1Click:Connect(function()
+        local args = input.Text:split(", ")
+        pcall(function() remote:FireServer(unpack(args)) end)
+    end)
+end
+
+-- [[ LOGS SYSTEM ]] --
+local function addLogEntry(remote, args)
+    if not logScrollFrame then return end
+    
+    local argStr = ""
+    for i, v in pairs(args) do argStr = argStr .. tostring(v) .. (i < #args and ", " or "") end
+    
+    local btn = Instance.new("TextButton", logScrollFrame)
+    btn.Size = UDim2.new(1, -10, 0, 45)
+    btn.BackgroundColor3 = Color3.fromRGB(35,35,35)
+    btn.TextColor3 = TEXT_COLOR
+    btn.TextSize = 11; btn.Font = Enum.Font.Code; btn.TextWrapped = true
+    btn.Text = string.format("[%s] %s | Args: {%s}", os.date("%H:%M:%S"), remote.Name, argStr)
+    
+    btn.MouseButton1Click:Connect(function()
+        openUsage(remote, argStr) 
+    end)
+
+    logScrollFrame.CanvasSize = UDim2.new(0, 0, 0, logScrollFrame.UIListLayout.AbsoluteContentSize.Y)
+    if autoScroll then
+        logScrollFrame.CanvasPosition = Vector2.new(0, logScrollFrame.UIListLayout.AbsoluteContentSize.Y)
+    end
+end
+
+local function openLogs()
+    local f = createFrame(UDim2.new(0, 400, 0, 350), UDim2.new(0.5, 170, 0.5, -175), "REMOTE LOGS")
+    
+    -- ADJUSTED BUTTON POSITION (Moved left more)
+    local toggle = Instance.new("TextButton", f)
+    toggle.Size = UDim2.new(0, 110, 0, 20); toggle.Position = UDim2.new(1, -150, 0, 5)
+    toggle.Text = "Auto-Scroll: ON"; toggle.BackgroundColor3 = Color3.fromRGB(0, 100, 0); toggle.TextColor3 = Color3.new(1,1,1)
+    toggle.ZIndex = 6
+    toggle.MouseButton1Click:Connect(function()
+        autoScroll = not autoScroll
+        toggle.Text = autoScroll and "Auto-Scroll: ON" or "Auto-Scroll: OFF"
+        toggle.BackgroundColor3 = autoScroll and Color3.fromRGB(0, 100, 0) or Color3.fromRGB(100, 0, 0)
+    end)
+
+    logScrollFrame = Instance.new("ScrollingFrame", f)
+    logScrollFrame.Size = UDim2.new(1, -10, 1, -40); logScrollFrame.Position = UDim2.new(0, 5, 0, 35); logScrollFrame.BackgroundTransparency = 1
+    local l = Instance.new("UIListLayout", logScrollFrame); l.Padding = UDim.new(0, 5)
+end
+
+-- [[ MANUAL LOGGER ]] --
+local function startLogging(remote)
+    remote.OnClientEvent:Connect(function(...)
+        addLogEntry(remote, {...})
+    end)
+end
+
+-- [[ MAIN SCANNER ]] --
+local main = createFrame(UDim2.new(0, 320, 0, 420), UDim2.new(0.5, -160, 0.5, -210), "Azbith's Universal RemoteEvent Explorer")
+local scroll = Instance.new("ScrollingFrame", main)
+scroll.Size = UDim2.new(1, -10, 1, -85); scroll.Position = UDim2.new(0, 5, 0, 40); scroll.BackgroundTransparency = 1
+local layout = Instance.new("UIListLayout", scroll)
+
+local function refresh()
+    for _, v in pairs(scroll:GetChildren()) do if v:IsA("TextButton") then v:Destroy() end end
+    for _, v in pairs(game:GetDescendants()) do
+        if v:IsA("RemoteEvent") then
+            local b = Instance.new("TextButton", scroll)
+            b.Size = UDim2.new(1, -12, 0, 45); b.BackgroundColor3 = BTN_COLOR; b.TextColor3 = TEXT_COLOR
+            b.Text = v.Parent.Name .. " | " .. v.Name; b.Font = Enum.Font.RobotoMono; b.TextSize = 13
+            b.MouseButton1Click:Connect(function() openUsage(v) end)
+            startLogging(v) 
+        end
+    end
+end
+
+-- Footer
+local lBtn = Instance.new("TextButton", main)
+lBtn.Size = UDim2.new(0.5, -7, 0, 35); lBtn.Position = UDim2.new(0, 5, 1, -40)
+lBtn.Text = "LOGS"; lBtn.BackgroundColor3 = Color3.fromRGB(50,50,50); lBtn.TextColor3 = Color3.new(1,1,1)
+lBtn.MouseButton1Click:Connect(openLogs)
+
+local rBtn = Instance.new("TextButton", main)
+rBtn.Size = UDim2.new(0.5, -7, 0, 35); rBtn.Position = UDim2.new(0.5, 2, 1, -40)
+rBtn.Text = "REFRESH"; rBtn.BackgroundColor3 = Color3.fromRGB(50,50,50); rBtn.TextColor3 = Color3.new(1,1,1)
+rBtn.MouseButton1Click:Connect(refresh)
+
+refresh()
